@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Peloponnese & Mani — 9-Day Itinerary</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet (interactive map) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- React + Babel -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    // Force the classic JSX runtime (React.createElement). Newer @babel/standalone
+    // defaults the "react" preset to the automatic runtime, which injects
+    // `import ... from "react/jsx-runtime"` — invalid inside a classic <script>.
+    Babel.registerPreset('react-classic', {
+      presets: [[Babel.availablePresets['react'], { runtime: 'classic' }]],
+    });
+  </script>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            aegean: '#0D2C54',
+            'aegean-soft': '#16447f',
+            olive: '#4F5D2F',
+            'olive-soft': '#6b7d44',
+            terracotta: '#C97A61',
+            'terracotta-soft': '#e0a18d',
+            stone: '#F6F4EF',
+          },
+          fontFamily: {
+            display: ['"Playfair Display"', 'serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html { scroll-behavior: smooth; }
+    body { font-family: 'Inter', sans-serif; background: #F6F4EF; }
+    .font-display { font-family: 'Playfair Display', serif; }
+
+    /* Leaflet popup theming */
+    .leaflet-popup-content-wrapper { border-radius: 14px; padding: 0; overflow: hidden; box-shadow: 0 12px 40px rgba(13,44,84,.25); }
+    .leaflet-popup-content { margin: 0; width: 250px !important; }
+    .leaflet-popup-tip { background: #fff; }
+
+    /* Custom emoji markers */
+    .pin {
+      width: 34px; height: 34px; display: grid; place-items: center;
+      font-size: 16px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+      box-shadow: 0 4px 12px rgba(0,0,0,.3); border: 2px solid #fff;
+    }
+    .pin > span { transform: rotate(45deg); }
+
+    /* Day-number labels on route legs */
+    .leg-label {
+      font: 700 11px Inter; color:#fff; padding:2px 9px; border-radius:999px;
+      white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.28); border:1.5px solid #fff;
+    }
+
+    /* Scrollbar */
+    .nice-scroll::-webkit-scrollbar { width: 8px; }
+    .nice-scroll::-webkit-scrollbar-thumb { background: #C97A61; border-radius: 8px; }
+    .nice-scroll::-webkit-scrollbar-track { background: transparent; }
+
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(10px);} to {opacity:1; transform:none;} }
+    .fade-up { animation: fadeUp .4s ease both; }
+    .chev { transition: transform .25s ease; }
+    .chev.open { transform: rotate(90deg); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react-classic">
+    const { useState, useEffect, useRef } = React;
+
+    /* ------------------------------------------------------------------ */
+    /*  ICONS (inline Lucide-style SVG)                                    */
+    /* ------------------------------------------------------------------ */
+    const Icon = ({ path, size = 20, className = "", stroke = 1.8 }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth={stroke} strokeLinecap="round"
+        strokeLinejoin="round" className={className}>{path}</svg>
+    );
+    const Icons = {
+      calendar: <><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></>,
+      chef: <><path d="M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 1.05-1.54 5 5 0 0 1 7.08 0A5.11 5.11 0 0 1 16.59 6 4 4 0 0 1 18 13.87V21H6Z"/><path d="M6 17h12"/></>,
+      camera: <><path d="M14.5 4l1.5 2h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3l1.5-2Z"/><circle cx="12" cy="13" r="3.5"/></>,
+      utensils: <><path d="M3 2v7a3 3 0 0 0 6 0V2M6 2v20M16 2c-1.5 1-2.5 3-2.5 6 0 2 .8 3 2.5 3s2.5-1 2.5-3c0-3-1-5-2.5-6ZM16 11v11"/></>,
+      pin: <><path d="M12 21s-7-6.5-7-11a7 7 0 0 1 14 0c0 4.5-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/></>,
+      menu: <><path d="M4 6h16M4 12h16M4 18h16"/></>,
+      x: <><path d="M18 6 6 18M6 6l12 12"/></>,
+      check: <><path d="M20 6 9 17l-5-5"/></>,
+      candle: <><path d="M12 12c2-3 0-6 0-6s-2 3 0 6Z"/><path d="M9 12h6v9H9z"/><path d="M12 3v1"/></>,
+      route: <><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M9 19h6a4 4 0 0 0 0-8H9a4 4 0 0 1 0-8h6"/></>,
+      sparkle: <><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/></>,
+      waves: <><path d="M2 6c2 0 2 2 4 2s2-2 4-2 2 2 4 2 2-2 4-2 2 2 4 2"/><path d="M2 12c2 0 2 2 4 2s2-2 4-2 2 2 4 2 2-2 4-2 2 2 4 2"/><path d="M2 18c2 0 2 2 4 2s2-2 4-2 2 2 4 2 2-2 4-2 2 2 4 2"/></>,
+      chevron: <><path d="M9 18l6-6-6-6"/></>,
+      car: <><path d="M5 13l1.5-4.5A2 2 0 0 1 8.4 7h7.2a2 2 0 0 1 1.9 1.5L19 13M5 13h14v4a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1H8v1a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-4Z"/><circle cx="7.5" cy="15.5" r="1"/><circle cx="16.5" cy="15.5" r="1"/></>,
+      loop: <><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></>,
+      bed: <><path d="M2 4v16M2 8h18a2 2 0 0 1 2 2v10M2 17h20"/><path d="M6 8V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v2"/></>,
+    };
+
+    /* ------------------------------------------------------------------ */
+    /*  DATA                                                               */
+    /* ------------------------------------------------------------------ */
+    const CATEGORIES = {
+      stay:   { label: "Stays",        emoji: "🏨", color: "#0D2C54" },
+      market: { label: "Markets",      emoji: "🛒", color: "#4F5D2F" },
+      photo:  { label: "Photo",        emoji: "📸", color: "#C97A61" },
+      boat:   { label: "Boat & Caves", emoji: "🚣", color: "#2a9d8f" },
+      hike:   { label: "Hikes",        emoji: "🥾", color: "#7d5a3c" },
+      ruins:  { label: "Antiquities",  emoji: "🏛️", color: "#8a6d3b" },
+    };
+
+    const img = (q) => `https://loremflickr.com/520/320/${encodeURIComponent(q)}`;
+    const fallback = (seed) => `https://picsum.photos/seed/${seed}/520/320`;
+
+    // Place coordinates (lat, lng)
+    const P = {
+      ath:[37.9364,23.9445], corinth:[37.9407,22.9573], gytheio:[36.7600,22.5660],
+      limeni:[36.6890,22.3790], kalamata:[37.0389,22.1142], kardamyli:[36.8896,22.2340],
+      nafplio:[37.5675,22.8000], diros:[36.6330,22.3800], vathia:[36.4620,22.4870],
+      matapan:[36.3870,22.4830], polylimnio:[37.0930,21.9170], viros:[36.9100,22.2400],
+      epidaurus:[37.5960,23.0790], mycenae:[37.7307,22.7564], karathona:[37.5470,22.8350],
+    };
+
+    const MARKERS = [
+      { id:"m1",  cat:"stay",   day:1, title:"Corinth Overnight", coords:P.corinth, q:"corinth,greece", img:"corinth", desc:"First night's rest after the 01:45 landing — a short hop from the airport before the long drive south.", tip:"Sleep early; the Mani drive the next day is ~3.5 h." },
+      { id:"m2",  cat:"stay",   day:1, title:"Limeni Seaside Stay", coords:P.limeni, q:"limeni,mani,greece", img:"limeni", desc:"Emerald-water hamlet of stone towers right on the bay — your base for Days 1–3.", tip:"Kitchen-equipped stay so you can cook for Shabbat." },
+      { id:"m3",  cat:"stay",   day:4, title:"Kardamyli Stay", coords:P.kardamyli, q:"kardamyli,greece", img:"kardamyli", desc:"Lush, green Outer Mani village beside Ritsa beach — base for Days 4–6.", tip:"Closest swim is the white-pebble Ritsa beach, 5 min walk." },
+      { id:"m4",  cat:"stay",   day:6, title:"Nafplio Old Town Stay", coords:P.nafplio, q:"nafplio,oldtown", img:"nafplio", desc:"Neoclassical old town under the Palamidi fortress — base for Days 6–9.", tip:"Cars can't reach most lanes; pack a light bag for the last stretch." },
+
+      { id:"m5",  cat:"market", day:1, title:"Gytheio Friday Market", coords:P.gytheio, q:"greek,market,vegetables", img:"gytheio", desc:"Friday Laiki Agora — tomatoes, peppers, zucchini, herbs and fruit for Shabbat cooking.", tip:"Go ~10:30; bring cash and your own bags." },
+      { id:"m6",  cat:"market", day:8, title:"Nafplio Friday Market", coords:[37.5660,22.7980], q:"farmers,market,greece", img:"nafmarket", desc:"Friday Laiki Agora on 25is Martiou street — final fresh stock before Shabbat.", tip:"Eggplant + zucchini + potato for the Briam; arrive by 09:00." },
+
+      { id:"m7",  cat:"photo",  day:2, title:"Limeni Golden Hour", coords:[36.6885,22.3795], q:"limeni,sunset,sea", img:"limenisun", desc:"Stone towers glowing over turquoise water — the signature Mani golden-hour frame.", tip:"Canon RP: ~30 min before sunset, f/8, ISO 100, warm WB ~5600K." },
+      { id:"m8",  cat:"photo",  day:3, title:"Vathia Tower Houses", coords:P.vathia, q:"vathia,mani,towers", img:"vathia", desc:"Dramatic abandoned war-tower village on a ridge — pure Deep Mani landscape.", tip:"Canon RP landscape: f/11, focus 1/3 in, polarizer to deepen the sky." },
+      { id:"m9",  cat:"photo",  day:5, title:"Polylimnio ND Challenge", coords:[37.0935,21.9175], q:"waterfall,greece,emerald", img:"polylimnio", desc:"Stacked emerald pools and falls — the spot to practise silky-water long exposure.", tip:"ND filter (6–10 stop), tripod, f/11, 1–4 s. Microfibre for spray." },
+
+      { id:"m10", cat:"boat",   day:3, title:"Diros Caves Boat Ride", coords:P.diros, q:"diros,cave,greece", img:"diros", desc:"40-minute rowboat glide through a flooded cavern of stalactites mirrored in still water.", tip:"~15°C inside — bring a layer. No tripod, so ISO 3200+ and a steady hand." },
+
+      { id:"m11", cat:"hike",   day:3, title:"Cape Matapan Lighthouse", coords:P.matapan, q:"cape,tainaron,lighthouse", img:"matapan", desc:"45 min each way to the southernmost tip of mainland Greece — the edge of Europe.", tip:"No shade — go early or late, carry water, grippy shoes on the rock." },
+      { id:"m12", cat:"hike",   day:5, title:"Polylimnio Waterfalls", coords:P.polylimnio, q:"polylimnio,hike,pools", img:"polyhike", desc:"Shaded gorge trail linking a chain of waterfalls and swimmable emerald pools.", tip:"Start 08:30 to beat crowds + heat; water shoes for slippery rock." },
+      { id:"m13", cat:"hike",   day:5, title:"Viros Gorge / Agia Sofia", coords:P.viros, q:"viros,gorge,greece", img:"viros", desc:"Optional afternoon: dramatic gorge walk up to the hillside Agia Sofia church.", tip:"Golden light fills the gorge late afternoon — great for a 24–35mm wide shot." },
+
+      { id:"m14", cat:"ruins",  day:7, title:"Epidaurus Theatre", coords:P.epidaurus, q:"epidaurus,theatre,greece", img:"epidaurus", desc:"The best-preserved ancient theatre in Greece — legendary acoustics, vast tiers.", tip:"Morning light; stand centre-stage and drop a coin to test the acoustics." },
+      { id:"m15", cat:"ruins",  day:7, title:"Mycenae (optional)", coords:P.mycenae, q:"mycenae,lion,gate", img:"mycenae", desc:"Bronze-Age citadel of Agamemnon — the Lion Gate and beehive tombs.", tip:"Combine with Epidaurus before midday heat; little shade on the citadel." },
+    ];
+
+    // Inter-day transit drives (moving base to base) — drawn SOLID.
+    const TRANSITS = [
+      { day:1, label:"Day 1", title:"Athens → Limeni", path:[P.ath,P.corinth,P.gytheio,P.limeni], anchor:[36.92,22.45] },
+      { day:4, label:"Day 4", title:"Limeni → Kardamyli", path:[P.limeni,P.kalamata,P.kardamyli], anchor:[36.97,22.18] },
+      { day:6, label:"Day 6", title:"Kardamyli → Nafplio", path:[P.kardamyli,P.nafplio], anchor:[37.24,22.50] },
+      { day:9, label:"Day 9", title:"Nafplio → Athens (ATH)", path:[P.nafplio,P.ath], anchor:[37.78,23.40] },
+    ];
+
+    // Within-day excursion loops from a base — drawn DASHED.
+    const EXCURSIONS = [
+      { day:3, label:"Day 3", title:"Deep Mani loop (from Limeni)", path:[P.limeni,P.diros,P.vathia,P.matapan,P.limeni], anchor:P.matapan },
+      { day:5, label:"Day 5", title:"Waterfalls loop (from Kardamyli)", path:[P.kardamyli,P.polylimnio,P.viros,P.kardamyli], anchor:P.polylimnio },
+      { day:7, label:"Day 7", title:"Antiquities loop (from Nafplio)", path:[P.nafplio,P.epidaurus,P.mycenae,P.karathona,P.nafplio], anchor:P.mycenae },
+    ];
+
+    const REST_BASE = { 2: P.limeni, 8: P.nafplio }; // days with no drive
+
+    // items: [time, text, optional markerId]
+    const DAYS = [
+      { n:1, date:"Fri 28.08", title:"Arrival → Mani", isShabbat:false, kind:"transit", tag:"Transit · Athens → Limeni",
+        shabbat:{ label:"Shabbat begins", time:"19:35" },
+        items:[
+          ["01:45","Land at Athens (ATH); collect car, drive to Corinth & sleep","m1"],
+          ["10:30","Gytheio Friday Market (Laiki Agora) — produce for Shabbat","m5"],
+          ["13:00","Reach Limeni accommodation; settle & cook for Shabbat","m2"],
+          ["19:35","🕯️ Shabbat begins — light candles"],
+        ],
+        photo:"Limeni waterfront at golden hour — towers reflected in the bay. Canon RP, f/8, ISO 100.",
+        culinary:"Cook ahead for Shabbat: Briam tray-bake + Fava purée. Buy produce at Gytheio market." },
+
+      { n:2, date:"Sat 29.08", title:"Shabbat in Limeni", isShabbat:true, kind:"rest", tag:"Rest day · Limeni",
+        shabbat:{ label:"Havdalah", time:"20:40" },
+        items:[
+          ["—","Rest in Limeni","m2"],
+          ["Afternoon","Gentle walk along the emerald bay","m7"],
+          ["20:40","✨ Havdalah"],
+          ["Evening","Night stroll through Areopoli's stone alleys"],
+        ],
+        photo:"Daytime: no camera gear needed — simply enjoy the bay.",
+        culinary:"Eat the pre-cooked Briam & Fava. Cold Horiatiki salad assembled fresh." },
+
+      { n:3, date:"Sun 30.08", title:"Caves, Towers & the Edge of Europe", isShabbat:false, kind:"excursion", tag:"Day trip · from Limeni",
+        items:[
+          ["09:30","Diros Caves — 40-min rowboat tour in the flooded cavern","m10"],
+          ["12:00","Drive through Vathia — stone-tower landscape shot","m8"],
+          ["13:30","Cape Matapan hike to the lighthouse (~45 min each way)","m11"],
+        ],
+        photo:"Vathia towers: Canon RP landscape, f/11, focus 1/3 in, polarizer. Diros interior: ISO 3200+, steady hand.",
+        culinary:"Pack a picnic for Matapan — bread, Fava leftovers, tomatoes, olives." },
+
+      { n:4, date:"Mon 31.08", title:"Olive Oil & Move to Kardamyli", isShabbat:false, kind:"transit", tag:"Transit · Limeni → Kardamyli",
+        items:[
+          ["09:30","Check out of Limeni","m2"],
+          ["10:30","Mani Bläuel organic olive-oil tasting"],
+          ["12:00","Grocery stock-up at Kalamata's big supermarkets"],
+          ["14:00","Settle in Kardamyli; relax at Ritsa white-stone beach","m3"],
+        ],
+        photo:"Ritsa beach: late-afternoon side light on the pebbles; 35mm environmental shots.",
+        culinary:"Restock kosher staples in Kalamata (largest supermarkets of the trip)." },
+
+      { n:5, date:"Tue 01.09", title:"Waterfalls & Gorge", isShabbat:false, kind:"excursion", tag:"Day trip · from Kardamyli",
+        items:[
+          ["08:30","Polylimnio Waterfalls hike + swim in the emerald pools","m12"],
+          ["Afternoon","Optional: Viros Gorge / Agia Sofia church","m13"],
+        ],
+        photo:"Polylimnio: ND filter long exposure (1–4 s, f/11) for silky water. Tripod essential.",
+        culinary:"Trail snacks + plenty of water. Light dinner of Horiatiki back in Kardamyli." },
+
+      { n:6, date:"Wed 02.09", title:"To Nafplio + Cooking Class", isShabbat:false, kind:"transit", tag:"Transit · Kardamyli → Nafplio",
+        items:[
+          ["08:30","Drive to Nafplio"],
+          ["11:30","Check in to Nafplio Old Town","m4"],
+          ["12:30","Private vegan Greek cooking class with Savor Nafplio"],
+          ["18:00","Palamidi Fortress for the sunset view"],
+        ],
+        photo:"Palamidi sunset: arrive 30 min early; shoot the town & bay below, f/8, bracket exposures.",
+        culinary:"Vegan cooking class keeps everything plant-based & kosher-friendly — note recipes." },
+
+      { n:7, date:"Thu 03.09", title:"Ancient Theatres & Beach", isShabbat:false, kind:"excursion", tag:"Day trip · from Nafplio",
+        items:[
+          ["09:30","Epidaurus Ancient Theatre","m14"],
+          ["Optional","Ancient Mycenae ruins (Lion Gate)","m15"],
+          ["Afternoon","Karathona Beach relaxation"],
+        ],
+        photo:"Nafplio old-town street photography with the 50mm f/1.8 — shallow depth, alley light.",
+        culinary:"Casual day — cold salads & leftovers; gelato in the old town." },
+
+      { n:8, date:"Fri 04.09", title:"Market & Shabbat Prep", isShabbat:false, kind:"base", tag:"Base day · Nafplio",
+        shabbat:{ label:"Shabbat begins", time:"19:25" },
+        items:[
+          ["09:00","Nafplio Friday Market (Laiki Agora), 25is Martiou street","m6"],
+          ["12:00","Cook Briam & prepare for Shabbat"],
+          ["19:25","🕯️ Shabbat begins — light candles"],
+        ],
+        photo:"Market colours: 35mm, get in close on produce crates; soft morning light.",
+        culinary:"Briam (oven tray-bake) holds beautifully overnight — ideal Shabbat main." },
+
+      { n:9, date:"Sat 05.09", title:"Shabbat & Departure", isShabbat:true, kind:"transit", tag:"Rest + Transit · Nafplio → Athens",
+        shabbat:{ label:"Havdalah", time:"20:30" },
+        items:[
+          ["—","Rest in Nafplio Old Town","m4"],
+          ["Afternoon","Walk the Arvanitia Promenade cliffside path"],
+          ["20:30","✨ Havdalah"],
+          ["21:15","Highway drive to ATH airport"],
+          ["23:00","Return rental car"],
+        ],
+        photo:"Daytime: enjoy the promenade unplugged.",
+        culinary:"Finish the Briam & salads; pack any sealed kosher snacks for the flight." },
+    ];
+
+    const RECIPES = [
+      { name:"Briam", emoji:"🍆", sub:"Greek roasted summer vegetables",
+        ingredients:["2 potatoes","2 zucchini","1 eggplant","2 tomatoes","1 onion","2 garlic cloves","Olive oil, oregano, salt, pepper"],
+        steps:["Slice all vegetables thinly and evenly.","Toss with olive oil, oregano, salt & pepper.","Layer in a baking tray, top with grated tomato.","Roast 60–75 min at 200°C until edges caramelise.","Rest — even better the next day (perfect for Shabbat)."] },
+      { name:"Fava", emoji:"🟡", sub:"Yellow split-pea purée",
+        ingredients:["250 g yellow split peas","1 onion","1 garlic clove","Olive oil","Lemon, salt","Optional: capers, red onion to top"],
+        steps:["Rinse split peas well.","Simmer with onion & garlic ~40 min, skimming foam.","Blend smooth with olive oil & lemon.","Season; thin with warm water if needed.","Serve warm or cold, drizzled with oil + raw onion."] },
+      { name:"Horiatiki", emoji:"🥗", sub:"Classic village salad",
+        ingredients:["Ripe tomatoes","Cucumber","Green pepper","Red onion","Kalamata olives","Olive oil, oregano, salt","(Feta optional / omit for vegan)"],
+        steps:["Cut tomatoes & cucumber into chunky pieces.","Slice pepper and onion thinly.","Combine with olives in a wide bowl.","Dress generously with olive oil, oregano & salt.","Serve immediately with crusty bread."] },
+    ];
+
+    const KOSHER_NOTES = [
+      "Keep the trip pareve/vegan where possible — it sidesteps meat-and-dairy separation entirely while travelling.",
+      "Cook the bulk of Shabbat food on Friday at the kitchen-equipped stays (Limeni Day 1, Nafplio Day 8).",
+      "Buy fresh produce at the Friday Laiki Agora markets (Gytheio, Nafplio) — freshest, cheapest option.",
+      "Bring sealed kosher-certified pantry staples from home (see gear list) since local certified products are scarce.",
+      "Wash & check leafy greens and herbs carefully; the village markets sell garden produce.",
+      "Use the dedicated travel cookware below to keep your own pots/pans separate from the rental kitchen.",
+    ];
+
+    const KITCHEN_GEAR = [
+      "Compact pot + frying pan (your own, kept separate)",
+      "Sharp chef's knife + small paring knife",
+      "Flexible cutting boards (2, colour-coded)",
+      "Foldable colander / strainer",
+      "Vegetable peeler & box grater",
+      "Wooden spoon + spatula + ladle",
+      "Disposable foil trays for the Briam tray-bake",
+      "Sealed kosher: salt, oregano, stock cubes, pasta/grains",
+      "Travel candlesticks + tea lights for Shabbat",
+      "Reusable market bags + airtight containers",
+      "Hot-plate / blech sheet if your stay allows",
+      "Microfibre cloths + small dish soap",
+    ];
+
+    const KIND_META = {
+      transit:   { icon: Icons.car,  label: "Transit", color: "#0D2C54", chip: "bg-aegean text-white" },
+      excursion: { icon: Icons.loop, label: "Day trip", color: "#C97A61", chip: "bg-terracotta text-white" },
+      rest:      { icon: Icons.candle, label: "Rest", color: "#6b7d44", chip: "bg-olive text-white" },
+      base:      { icon: Icons.bed,  label: "Base", color: "#6b7d44", chip: "bg-olive text-white" },
+    };
+
+    /* ------------------------------------------------------------------ */
+    /*  MAP                                                                */
+    /* ------------------------------------------------------------------ */
+    function TripMap({ activeCats, openDay, selectedMarker }) {
+      const mapRef = useRef(null);
+      const mapObj = useRef(null);
+      const markerLayer = useRef(null);
+      const markerObjs = useRef({});
+      const transitRefs = useRef([]);
+      const excRefs = useRef([]);
+      const overviewRef = useRef(null);
+      const openDayRef = useRef(openDay);
+      openDayRef.current = openDay; // keep latest openDay for deferred fits
+
+      // Init once
+      useEffect(() => {
+        if (mapObj.current) return;
+        const map = L.map(mapRef.current, { scrollWheelZoom: true, zoomControl: true });
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+          attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 19,
+        }).addTo(map);
+
+        // --- Transit legs (solid, with white casing) ---
+        TRANSITS.forEach(t => {
+          L.polyline(t.path, { color:'#fff', weight:7, opacity:.9 }).addTo(map);
+          const line = L.polyline(t.path, { color:'#0D2C54', weight:4, opacity:.9 }).addTo(map);
+          line.bindTooltip(t.title, { sticky:true });
+          L.marker(t.anchor, { interactive:false, icon: L.divIcon({ className:'',
+            html:`<div class="leg-label" style="background:#0D2C54">🚗 ${t.label}</div>`, iconAnchor:[0,8] }) }).addTo(map);
+          transitRefs.current.push({ day:t.day, line });
+        });
+
+        // --- Excursion loops (dashed) ---
+        EXCURSIONS.forEach(e => {
+          const line = L.polyline(e.path, { color:'#C97A61', weight:3.5, opacity:.85, dashArray:'2,9', lineCap:'round' }).addTo(map);
+          line.bindTooltip(e.title, { sticky:true });
+          L.marker(e.anchor, { interactive:false, icon: L.divIcon({ className:'',
+            html:`<div class="leg-label" style="background:#C97A61">🔄 ${e.label}</div>`, iconAnchor:[0,8] }) }).addTo(map);
+          excRefs.current.push({ day:e.day, line });
+        });
+
+        markerLayer.current = L.layerGroup().addTo(map);
+        mapObj.current = map;
+
+        // Overview bounds for the whole trip
+        const all = [];
+        TRANSITS.forEach(t => t.path.forEach(c => all.push(c)));
+        EXCURSIONS.forEach(e => e.path.forEach(c => all.push(c)));
+        overviewRef.current = L.latLngBounds(all);
+
+        // Fit ONLY after the container has a real size — otherwise Leaflet
+        // caches a 0×0 viewport (e.g. while the sticky column is still laying
+        // out on wide screens) and paints a blank map. Re-fit a few times and
+        // keep the size in sync via ResizeObserver.
+        const fit = () => {
+          map.invalidateSize();
+          if (!openDayRef.current && overviewRef.current) {
+            map.fitBounds(overviewRef.current, { padding: [40, 40] });
+          }
+        };
+        fit();
+        requestAnimationFrame(fit);
+        setTimeout(fit, 350);
+        setTimeout(fit, 900);
+        window.addEventListener('load', fit);
+        if (window.ResizeObserver) {
+          new ResizeObserver(() => map.invalidateSize()).observe(mapRef.current);
+        }
+      }, []);
+
+      // Category markers
+      useEffect(() => {
+        const group = markerLayer.current;
+        if (!group) return;
+        group.clearLayers();
+        markerObjs.current = {};
+        MARKERS.filter(m => activeCats.includes(m.cat)).forEach(m => {
+          const c = CATEGORIES[m.cat];
+          const icon = L.divIcon({ className:'',
+            html:`<div class="pin" style="background:${c.color}"><span>${c.emoji}</span></div>`,
+            iconSize:[34,34], iconAnchor:[17,34], popupAnchor:[0,-32] });
+          const popup = `
+            <div style="font-family:Inter">
+              <img src="${img(m.q)}" onerror="this.onerror=null;this.src='${fallback(m.img)}'"
+                   style="width:100%;height:120px;object-fit:cover;display:block"/>
+              <div style="padding:11px 13px 13px">
+                <div style="font:700 14px 'Playfair Display',serif;color:#0D2C54">${c.emoji} ${m.title}</div>
+                <div style="font-size:12px;color:#475569;margin:5px 0 7px;line-height:1.45">${m.desc}</div>
+                <div style="font-size:11px;background:#F6F4EF;border-left:3px solid ${c.color};padding:6px 8px;border-radius:6px;color:#334155">
+                  <b>Tip:</b> ${m.tip}</div>
+                <div style="margin-top:7px;font-size:11px;color:#C97A61;font-weight:600">Day ${m.day}</div>
+              </div>
+            </div>`;
+          const mk = L.marker(m.coords, { icon }).addTo(group).bindPopup(popup, { closeButton:true });
+          markerObjs.current[m.id] = mk;
+        });
+      }, [activeCats]);
+
+      // Highlight the open day's leg & zoom to it
+      useEffect(() => {
+        const map = mapObj.current;
+        if (!map) return;
+        transitRefs.current.forEach(o => o.line.setStyle({ weight:4, opacity:.9, color:'#0D2C54' }));
+        excRefs.current.forEach(o => o.line.setStyle({ weight:3.5, opacity:.85, color:'#C97A61' }));
+        if (!openDay) return;
+        const t = transitRefs.current.find(o => o.day === openDay);
+        const e = excRefs.current.find(o => o.day === openDay);
+        if (t) { t.line.setStyle({ weight:6, opacity:1, color:'#16447f' }).bringToFront();
+          map.fitBounds(t.line.getBounds(), { padding:[55,55] }); }
+        else if (e) { e.line.setStyle({ weight:5, opacity:1 }).bringToFront();
+          map.fitBounds(e.line.getBounds(), { padding:[55,55] }); }
+        else if (REST_BASE[openDay]) { map.flyTo(REST_BASE[openDay], 12, { duration:.7 }); }
+      }, [openDay]);
+
+      // Fly to & open a specific marker (jump-to-point)
+      useEffect(() => {
+        const map = mapObj.current;
+        if (!map || !selectedMarker) return;
+        const m = MARKERS.find(x => x.id === selectedMarker.id);
+        const mk = m && markerObjs.current[m.id];
+        if (mk) { map.flyTo(m.coords, 12, { duration:.8 }); setTimeout(() => mk.openPopup(), 680); }
+      }, [selectedMarker]);
+
+      return (
+        <div id="tripmap" className="relative h-[46vh] lg:h-[78vh] rounded-2xl overflow-hidden shadow-xl ring-1 ring-black/5">
+          <div ref={mapRef} className="absolute inset-0 z-0" />
+          <div className="absolute left-3 bottom-3 z-[500] bg-white/95 backdrop-blur rounded-xl shadow-lg px-3 py-2.5 text-[11px] leading-tight">
+            <div className="font-bold text-aegean mb-1.5 text-xs">Route legend</div>
+            <div className="flex items-center gap-2 mb-1">
+              <svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="#0D2C54" strokeWidth="4"/></svg>
+              <span className="text-slate-600">Transit between bases</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <svg width="26" height="6"><line x1="0" y1="3" x2="26" y2="3" stroke="#C97A61" strokeWidth="3" strokeDasharray="2,4"/></svg>
+              <span className="text-slate-600">Day-trip loop</span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  FILTERS                                                            */
+    /* ------------------------------------------------------------------ */
+    function Filters({ active, toggle, allOn }) {
+      return (
+        <div className="flex flex-wrap gap-1.5 items-center">
+          {Object.entries(CATEGORIES).map(([key, c]) => {
+            const on = active.includes(key);
+            return (
+              <button key={key} onClick={() => toggle(key)}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all border
+                  ${on ? "text-white shadow" : "bg-white text-slate-400 border-slate-200 hover:border-slate-300"}`}
+                style={on ? { backgroundColor: c.color, borderColor: c.color } : {}}>
+                <span>{c.emoji}</span>{c.label}
+              </button>
+            );
+          })}
+          <button onClick={allOn} className="text-[11px] font-semibold text-aegean hover:underline ml-1">Show all</button>
+        </div>
+      );
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  ITINERARY ACCORDION                                                */
+    /* ------------------------------------------------------------------ */
+    function DayAccordion({ openDay, setOpenDay, jumpTo }) {
+      const refs = useRef({});
+      useEffect(() => {
+        if (openDay && refs.current[openDay]) {
+          refs.current[openDay].scrollIntoView({ behavior:'smooth', block:'nearest' });
+        }
+      }, [openDay]);
+
+      return (
+        <div className="space-y-3">
+          {DAYS.map(d => {
+            const open = openDay === d.n;
+            const meta = KIND_META[d.kind];
+            return (
+              <div key={d.n} ref={el => (refs.current[d.n] = el)}
+                className={`bg-white rounded-2xl ring-1 overflow-hidden transition-all
+                  ${open ? "ring-terracotta shadow-lg" : "ring-black/5 shadow-sm hover:shadow-md"}`}
+                style={{ borderLeft: `4px solid ${meta.color}` }}>
+
+                {/* Header (click to expand) */}
+                <button onClick={() => setOpenDay(open ? null : d.n)}
+                  className="w-full text-left px-4 sm:px-5 py-3.5 flex items-center gap-3">
+                  <div className={`shrink-0 w-9 h-9 rounded-xl grid place-items-center text-white text-sm font-bold
+                    ${d.isShabbat ? "bg-aegean" : "bg-terracotta"}`}>{d.n}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10.5px] font-bold tracking-wide text-slate-400">{d.date}</span>
+                      <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${meta.chip}`}>
+                        <Icon path={meta.icon} size={11} stroke={2.2}/>{meta.label}
+                      </span>
+                      {d.isShabbat && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-aegean/10 text-aegean">Shabbat</span>}
+                    </div>
+                    <div className="font-display font-bold text-aegean text-[15px] leading-tight truncate">{d.title}</div>
+                  </div>
+                  <Icon path={Icons.chevron} size={18} className={`shrink-0 text-slate-400 chev ${open ? "open" : ""}`}/>
+                </button>
+
+                {/* Detail */}
+                {open && (
+                  <div className="px-4 sm:px-5 pb-4 fade-up">
+                    <div className="text-[11px] font-semibold text-slate-400 mb-2">{d.tag}</div>
+                    <div className="space-y-1.5 mb-3">
+                      {d.items.map(([t, txt, mid], i) => (
+                        <div key={i} className="flex gap-2.5 items-start text-sm group">
+                          <span className="shrink-0 w-16 sm:w-20 font-mono text-[11px] font-semibold text-aegean bg-aegean/5 rounded px-1.5 py-1 text-center">{t}</span>
+                          <span className="text-slate-700 leading-snug pt-0.5 flex-1">{txt}</span>
+                          {mid && (
+                            <button onClick={() => jumpTo(mid)}
+                              title="Show on map"
+                              className="shrink-0 mt-0.5 flex items-center gap-1 text-[10.5px] font-semibold text-terracotta bg-terracotta/10 hover:bg-terracotta hover:text-white rounded-full px-2 py-1 transition">
+                              <Icon path={Icons.pin} size={12}/> map
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+
+                    {d.shabbat && (
+                      <div className="flex items-center gap-2 text-xs font-semibold text-white bg-aegean rounded-lg px-3 py-2 mb-3 w-fit">
+                        <Icon path={Icons.candle} size={14}/> {d.shabbat.label} · {d.shabbat.time}
+                      </div>
+                    )}
+
+                    <div className="grid sm:grid-cols-2 gap-2.5">
+                      <div className="rounded-xl bg-terracotta/10 border border-terracotta/20 p-2.5">
+                        <div className="flex items-center gap-1.5 text-terracotta font-semibold text-[11px] mb-1">
+                          <Icon path={Icons.camera} size={14}/> CANON RP PHOTO TIP</div>
+                        <p className="text-[11.5px] text-slate-600 leading-relaxed">{d.photo}</p>
+                      </div>
+                      <div className="rounded-xl bg-olive/10 border border-olive/20 p-2.5">
+                        <div className="flex items-center gap-1.5 text-olive font-semibold text-[11px] mb-1">
+                          <Icon path={Icons.utensils} size={14}/> CULINARY / KOSHER</div>
+                        <p className="text-[11.5px] text-slate-600 leading-relaxed">{d.culinary}</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  TRIP VIEW (split: itinerary + map)                                 */
+    /* ------------------------------------------------------------------ */
+    function TripView({ activeCats, setActiveCats, openDay, setOpenDay, selectedMarker, setSelectedMarker }) {
+      const toggle = (k) => setActiveCats(a => a.includes(k) ? a.filter(x => x !== k) : [...a, k]);
+
+      const jumpTo = (markerId) => {
+        const m = MARKERS.find(x => x.id === markerId);
+        if (!m) return;
+        setActiveCats(a => a.includes(m.cat) ? a : [...a, m.cat]);
+        setSelectedMarker({ id: markerId, t: Date.now() });
+        const el = document.getElementById('tripmap');
+        if (el && window.innerWidth < 1024) el.scrollIntoView({ behavior:'smooth', block:'start' });
+      };
+
+      return (
+        <div className="fade-up grid lg:grid-cols-2 gap-5">
+          {/* Itinerary (left on desktop, below map on mobile) */}
+          <div className="order-2 lg:order-1">
+            <div className="flex items-center gap-2 mb-3">
+              <Icon path={Icons.calendar} size={20} className="text-terracotta"/>
+              <h2 className="font-display text-xl font-bold text-aegean">Day-by-day</h2>
+              <span className="text-xs text-slate-400">· tap a day to expand, then 📍 to locate it</span>
+            </div>
+            <DayAccordion openDay={openDay} setOpenDay={setOpenDay} jumpTo={jumpTo} />
+          </div>
+
+          {/* Map (right on desktop, top on mobile) */}
+          <div className="order-1 lg:order-2 lg:sticky lg:top-[84px] self-start">
+            <div className="mb-3">
+              <Filters active={activeCats} toggle={toggle} allOn={() => setActiveCats(Object.keys(CATEGORIES))} />
+            </div>
+            <TripMap activeCats={activeCats} openDay={openDay} selectedMarker={selectedMarker} />
+          </div>
+        </div>
+      );
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  CULINARY & PACKING                                                 */
+    /* ------------------------------------------------------------------ */
+    function CulinaryView() {
+      const [checked, setChecked] = useState({});
+      const toggle = (i) => setChecked(c => ({ ...c, [i]: !c[i] }));
+      const done = Object.values(checked).filter(Boolean).length;
+      return (
+        <div className="fade-up max-w-5xl mx-auto space-y-8">
+          <section className="bg-white rounded-2xl shadow-lg ring-1 ring-black/5 p-6">
+            <h2 className="font-display text-2xl font-bold text-aegean flex items-center gap-2 mb-1">
+              <Icon path={Icons.chef} size={24}/> Kosher Cooking Guidelines
+            </h2>
+            <p className="text-sm text-slate-500 mb-4">Customised for a vegan-leaning, self-catered Mani & Argolis trip.</p>
+            <ul className="grid sm:grid-cols-2 gap-3">
+              {KOSHER_NOTES.map((n, i) => (
+                <li key={i} className="flex gap-2.5 text-sm text-slate-700 bg-stone/60 rounded-xl p-3">
+                  <span className="shrink-0 text-olive mt-0.5"><Icon path={Icons.check} size={16}/></span>{n}
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section>
+            <h2 className="font-display text-2xl font-bold text-aegean flex items-center gap-2 mb-4">
+              <Icon path={Icons.utensils} size={24}/> Three Local Recipes
+            </h2>
+            <div className="grid md:grid-cols-3 gap-5">
+              {RECIPES.map(r => (
+                <div key={r.name} className="bg-white rounded-2xl shadow-lg ring-1 ring-black/5 overflow-hidden flex flex-col">
+                  <div className="bg-gradient-to-br from-olive to-olive-soft text-white px-5 py-4">
+                    <div className="text-3xl">{r.emoji}</div>
+                    <h3 className="font-display text-xl font-bold mt-1">{r.name}</h3>
+                    <p className="text-xs text-white/80">{r.sub}</p>
+                  </div>
+                  <div className="p-5 flex-1">
+                    <div className="text-[11px] font-bold tracking-wide text-terracotta mb-1.5">INGREDIENTS</div>
+                    <ul className="text-xs text-slate-600 space-y-1 mb-4 list-disc list-inside">
+                      {r.ingredients.map((x, i) => <li key={i}>{x}</li>)}
+                    </ul>
+                    <div className="text-[11px] font-bold tracking-wide text-terracotta mb-1.5">METHOD</div>
+                    <ol className="text-xs text-slate-600 space-y-1.5">
+                      {r.steps.map((x, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="shrink-0 w-4 h-4 rounded-full bg-olive/15 text-olive grid place-items-center text-[9px] font-bold mt-0.5">{i+1}</span>{x}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl shadow-lg ring-1 ring-black/5 p-6">
+            <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+              <h2 className="font-display text-2xl font-bold text-aegean flex items-center gap-2">
+                <Icon path={Icons.sparkle} size={24}/> Pack-From-Home Kitchen Gear
+              </h2>
+              <span className="text-xs font-semibold text-olive bg-olive/10 px-3 py-1.5 rounded-full">{done}/{KITCHEN_GEAR.length} packed</span>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {KITCHEN_GEAR.map((g, i) => (
+                <button key={i} onClick={() => toggle(i)}
+                  className={`flex items-center gap-3 p-3 rounded-xl text-left text-sm transition
+                    ${checked[i] ? "bg-olive/10 text-slate-400 line-through" : "bg-stone/60 text-slate-700 hover:bg-stone"}`}>
+                  <span className={`shrink-0 w-5 h-5 rounded-md grid place-items-center border-2 transition
+                    ${checked[i] ? "bg-olive border-olive text-white" : "border-slate-300"}`}>
+                    {checked[i] && <Icon path={Icons.check} size={13}/>}
+                  </span>{g}
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+      );
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  SHABBAT MODE                                                       */
+    /* ------------------------------------------------------------------ */
+    function ShabbatMode({ onClose }) {
+      const shabbatDays = DAYS.filter(d => d.isShabbat);
+      return (
+        <div className="fixed inset-0 z-[2000] bg-gradient-to-b from-aegean via-aegean to-[#081d3a] text-white overflow-y-auto nice-scroll">
+          <div className="max-w-2xl mx-auto px-6 py-10">
+            <div className="text-center mb-8 fade-up">
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-white/10 mb-4">
+                <Icon path={Icons.candle} size={32} className="text-terracotta-soft"/>
+              </div>
+              <h1 className="font-display text-3xl font-bold">Shabbat Shalom · שבת שלום</h1>
+              <p className="text-white/60 text-sm mt-2 max-w-md mx-auto">
+                A quiet, offline view. Network features are paused — just your walking plan, candle-lighting &
+                Havdalah times, and a few notes.
+              </p>
+            </div>
+            <div className="space-y-6">
+              {shabbatDays.map(d => (
+                <div key={d.n} className="bg-white/5 backdrop-blur rounded-2xl border border-white/10 p-6 fade-up">
+                  <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+                    <div>
+                      <div className="text-terracotta-soft text-xs font-bold tracking-widest">DAY {d.n} · {d.date}</div>
+                      <h2 className="font-display text-2xl font-bold">{d.title}</h2>
+                    </div>
+                    <div className="text-right text-sm">
+                      <div className="flex items-center gap-1.5 justify-end text-terracotta-soft font-semibold">
+                        <Icon path={Icons.candle} size={15}/> {d.shabbat.label}
+                      </div>
+                      <div className="text-2xl font-display font-bold">{d.shabbat.time}</div>
+                    </div>
+                  </div>
+                  <div className="space-y-2.5">
+                    {d.items.map(([t, txt], i) => (
+                      <div key={i} className="flex gap-3 text-sm">
+                        <span className="shrink-0 w-24 text-white/50 font-mono text-xs pt-0.5 text-right">{t}</span>
+                        <span className="text-white/90">{txt}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-4 pt-4 border-t border-white/10 text-sm text-white/70 flex gap-2">
+                    <Icon path={Icons.waves} size={18} className="text-terracotta-soft shrink-0 mt-0.5"/>
+                    <span>{d.culinary}</span>
+                  </div>
+                </div>
+              ))}
+              <div className="bg-white/5 rounded-2xl border border-white/10 p-6 fade-up">
+                <h3 className="font-display text-lg font-bold mb-3 text-terracotta-soft">Pre-saved notes</h3>
+                <ul className="text-sm text-white/80 space-y-2 list-disc list-inside">
+                  <li>Candles, matches & travel candlesticks are in the kitchen kit.</li>
+                  <li>Friday meals are pre-cooked: Briam, Fava purée & a fresh Horiatiki.</li>
+                  <li>Walk only — no driving. Limeni bay (Day 2) and Arvanitia promenade (Day 9).</li>
+                  <li>Phones can stay tucked away; this screen works without signal.</li>
+                </ul>
+              </div>
+            </div>
+            <button onClick={onClose}
+              className="mt-8 w-full py-3.5 rounded-xl bg-white text-aegean font-semibold hover:bg-terracotta hover:text-white transition flex items-center justify-center gap-2">
+              <Icon path={Icons.x} size={18}/> Exit Shabbat Mode
+            </button>
+            <p className="text-center text-white/30 text-xs mt-4">Peloponnese & Mani · 28 Aug – 5 Sep 2026</p>
+          </div>
+        </div>
+      );
+    }
+
+    /* ------------------------------------------------------------------ */
+    /*  APP                                                                */
+    /* ------------------------------------------------------------------ */
+    const TABS = [
+      { id:"trip",     label:"Trip & Map",         icon: Icons.route },
+      { id:"culinary", label:"Culinary & Packing", icon: Icons.chef },
+    ];
+
+    function App() {
+      const [tab, setTab] = useState("trip");
+      const [shabbat, setShabbat] = useState(false);
+      const [openDay, setOpenDay] = useState(null);
+      const [selectedMarker, setSelectedMarker] = useState(null);
+      const [activeCats, setActiveCats] = useState(Object.keys(CATEGORIES));
+      const [menuOpen, setMenuOpen] = useState(false);
+
+      return (
+        <div className="min-h-screen">
+          {shabbat && <ShabbatMode onClose={() => setShabbat(false)} />}
+
+          <header className="sticky top-0 z-[1000] bg-aegean text-white shadow-lg">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6">
+              <div className="flex items-center justify-between h-16">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-terracotta grid place-items-center"><Icon path={Icons.pin} size={20}/></div>
+                  <div>
+                    <div className="font-display font-bold leading-none text-lg">Peloponnese & Mani</div>
+                    <div className="text-[11px] text-white/60">9-Day Itinerary · 28 Aug – 5 Sep 2026</div>
+                  </div>
+                </div>
+                <nav className="hidden md:flex items-center gap-1">
+                  {TABS.map(t => (
+                    <button key={t.id} onClick={() => setTab(t.id)}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition
+                        ${tab === t.id ? "bg-white/15 text-white" : "text-white/70 hover:text-white hover:bg-white/10"}`}>
+                      <Icon path={t.icon} size={17}/>{t.label}
+                    </button>
+                  ))}
+                  <button onClick={() => setShabbat(true)}
+                    className="ml-2 flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold bg-terracotta hover:bg-terracotta-soft transition shadow">
+                    <Icon path={Icons.candle} size={17}/> Shabbat Mode
+                  </button>
+                </nav>
+                <div className="flex items-center gap-2 md:hidden">
+                  <button onClick={() => setShabbat(true)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-terracotta">
+                    <Icon path={Icons.candle} size={15}/> Shabbat
+                  </button>
+                  <button onClick={() => setMenuOpen(o => !o)} className="p-2 rounded-lg hover:bg-white/10">
+                    <Icon path={menuOpen ? Icons.x : Icons.menu} size={22}/>
+                  </button>
+                </div>
+              </div>
+              {menuOpen && (
+                <nav className="md:hidden pb-3 flex flex-col gap-1 fade-up">
+                  {TABS.map(t => (
+                    <button key={t.id} onClick={() => { setTab(t.id); setMenuOpen(false); }}
+                      className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-left transition
+                        ${tab === t.id ? "bg-white/15" : "text-white/70 hover:bg-white/10"}`}>
+                      <Icon path={t.icon} size={17}/>{t.label}
+                    </button>
+                  ))}
+                </nav>
+              )}
+            </div>
+          </header>
+
+          <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+            {tab === "trip" &&
+              <TripView activeCats={activeCats} setActiveCats={setActiveCats}
+                openDay={openDay} setOpenDay={setOpenDay}
+                selectedMarker={selectedMarker} setSelectedMarker={setSelectedMarker} />}
+            {tab === "culinary" && <CulinaryView />}
+          </main>
+
+          <footer className="border-t border-slate-200 bg-white">
+            <div className="max-w-7xl mx-auto px-6 py-6 text-center text-xs text-slate-400">
+              Solid lines = transit between bases · dashed loops = day-trips · 📍 in the schedule locates each spot on the map.
+            </div>
+          </footer>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
